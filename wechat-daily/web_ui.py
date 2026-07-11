@@ -13,7 +13,7 @@ import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import yaml
 
@@ -36,12 +36,18 @@ def default_config_path() -> Path:
 
 
 def project_python() -> Path:
-    candidates = [
-        PROJECT_DIR / ".venv" / "bin" / "python",
-        PROJECT_DIR / ".venv" / "bin" / "python3",
-        PROJECT_DIR / ".venv" / "Scripts" / "python.exe",
-        PROJECT_DIR / ".venv" / "Scripts" / "python",
-    ]
+    if sys.platform.startswith("win"):
+        candidates = [
+            PROJECT_DIR / ".venv" / "Scripts" / "python.exe",
+            PROJECT_DIR / ".venv" / "Scripts" / "python",
+        ]
+    else:
+        candidates = [
+            PROJECT_DIR / ".venv" / "bin" / "python",
+            PROJECT_DIR / ".venv" / "bin" / "python3",
+            PROJECT_DIR / ".venv" / "Scripts" / "python.exe",
+            PROJECT_DIR / ".venv" / "Scripts" / "python",
+        ]
     for candidate in candidates:
         if candidate.exists():
             return candidate
@@ -101,7 +107,6 @@ def build_runtime_config(base_config: dict, payload: dict) -> dict:
         "render_png": bool(payload.get("render_png", False)),
         "output_dir": output_dir,
         "input_json": input_json or (f"markdown_exports/{safe_name(chat_name)}-export.json" if chat_name else ""),
-        "decrypt_repo": (payload.get("decrypt_repo") or "").strip() or "../wechat-decrypt",
         "max_messages": int(payload.get("max_messages") or 260),
     }
 
@@ -118,6 +123,9 @@ def build_runtime_config(base_config: dict, payload: dict) -> dict:
         ai_updates["base_url"] = ai_base_url
 
     wechat_updates = {}
+    wx_cli_path = (payload.get("wx_cli_path") or "").strip()
+    if wx_cli_path:
+        wechat_updates["wx_cli_path"] = wx_cli_path
     tool_api_url = (payload.get("tool_api_url") or "").strip()
     if tool_api_url:
         wechat_updates["tool_api_url"] = tool_api_url
@@ -226,6 +234,30 @@ def run_generation(config_path: Path, payload: dict) -> dict:
     }
 
 
+
+def list_wechat_sessions(api_url: str, limit: int = 500) -> list[dict]:
+    from chat_exporter import ChatExportError, ensure_api, refresh_decrypted_databases, _sessions
+
+    base_url = (api_url or "http://127.0.0.1:10392").strip() or "http://127.0.0.1:10392"
+    ensure_api(base_url)
+    try:
+        sessions = _sessions(base_url, limit=limit)
+    except ChatExportError:
+        refresh_decrypted_databases(base_url)
+        sessions = _sessions(base_url, limit=limit)
+    result = []
+    for item in sessions[:limit]:
+        name = str(item.get("name") or item.get("username") or item.get("id") or "").strip()
+        username = str(item.get("username") or item.get("id") or "").strip()
+        if not name and not username:
+            continue
+        result.append({
+            "name": name,
+            "username": username,
+            "is_group": bool(item.get("isGroup") or username.endswith("@chatroom")),
+        })
+    return result
+
 def build_defaults(config_path: Path) -> dict:
     config = load_config(config_path)
     ai_cfg = config.get("ai", {}) or {}
@@ -239,7 +271,7 @@ def build_defaults(config_path: Path) -> dict:
         "ai_model": ai_cfg.get("model", ""),
         "ai_base_url": ai_cfg.get("base_url", ""),
         "ai_max_tokens": ai_cfg.get("max_tokens", 4096),
-        "tool_api_url": wechat_cfg.get("tool_api_url", "http://127.0.0.1:10392"),
+        "tool_api_url": (wechat_cfg.get("tool_api_url") or "http://127.0.0.1:10392"),
         "chat_name": chat_name,
         "date": summary_cfg.get("date", "today"),
         "mode": summary_cfg.get("mode", "group"),
@@ -248,7 +280,7 @@ def build_defaults(config_path: Path) -> dict:
         "end_time": summary_cfg.get("end_time", ""),
         "render_png": bool(summary_cfg.get("render_png", True)),
         "output_dir": summary_cfg.get("output_dir", "group_daily_exports"),
-        "decrypt_repo": summary_cfg.get("decrypt_repo", "../wechat-decrypt"),
+        "wx_cli_path": wechat_cfg.get("wx_cli_path", ""),
         "max_messages": summary_cfg.get("max_messages", 260),
         "input_json": summary_cfg.get("input_json") or (
             f"markdown_exports/{safe_name(chat_name)}-export.json" if chat_name else ""
@@ -290,6 +322,15 @@ def make_handler(config_path: Path):
                 return
             if parsed.path == "/api/defaults":
                 json_response(self, 200, defaults)
+                return
+            if parsed.path == "/api/sessions":
+                query = parse_qs(parsed.query)
+                api_url = (query.get("api_url", [defaults.get("tool_api_url", "")])[0] or "").strip()
+                try:
+                    sessions = list_wechat_sessions(api_url)
+                    json_response(self, 200, {"sessions": sessions})
+                except Exception as exc:
+                    json_response(self, 500, {"error": str(exc)})
                 return
             json_response(self, 404, {"error": "not found"})
 
@@ -726,7 +767,9 @@ INDEX_HTML = r"""<!doctype html>
         <h2 class="panel-title">总结配置</h2>
         <div class="field">
           <label for="chatName">会话</label>
-          <input id="chatName" autocomplete="off">
+          <input id="chatName" list="chatList" autocomplete="off" placeholder="可输入完整群名/联系人名/wxid">
+          <datalist id="chatList"></datalist>
+          <button type="button" id="loadSessionsBtn" class="secondary">加载微信会话</button>
         </div>
 
         <div class="field">
@@ -790,8 +833,8 @@ INDEX_HTML = r"""<!doctype html>
           <section class="panel">
             <h2 class="panel-title">连接</h2>
             <div class="field">
-              <label for="decryptRepo">解密仓库</label>
-              <input id="decryptRepo" autocomplete="off">
+              <label for="wxCliPath">wx-cli 路径（留空自动查找）</label>
+              <input id="wxCliPath" autocomplete="off" placeholder="C:\\path\\to\\wx.exe">
             </div>
             <div class="field">
               <label for="toolApiUrl">导出接口 URL</label>
@@ -843,7 +886,7 @@ INDEX_HTML = r"""<!doctype html>
       startTime: document.getElementById("startTime"),
       endTime: document.getElementById("endTime"),
       outputDir: document.getElementById("outputDir"),
-      decryptRepo: document.getElementById("decryptRepo"),
+      wxCliPath: document.getElementById("wxCliPath"),
       maxMessages: document.getElementById("maxMessages"),
       toolApiUrl: document.getElementById("toolApiUrl"),
       exportFirst: document.getElementById("exportFirst"),
@@ -854,6 +897,7 @@ INDEX_HTML = r"""<!doctype html>
     const logEl = document.getElementById("log");
     const generateBtn = document.getElementById("generateBtn");
     const downloadBtn = document.getElementById("downloadBtn");
+    const loadSessionsBtn = document.getElementById("loadSessionsBtn");
     let currentMarkdown = "";
 
     document.getElementById("configPath").textContent = defaults.config_path || "";
@@ -871,11 +915,35 @@ INDEX_HTML = r"""<!doctype html>
     fields.endTime.value = defaults.end_time || "";
     fields.rangeEnabled.checked = !!(defaults.start_time || defaults.end_time);
     fields.outputDir.value = defaults.output_dir || "group_daily_exports";
-    fields.decryptRepo.value = defaults.decrypt_repo || "../wechat-decrypt";
+    fields.wxCliPath.value = defaults.wx_cli_path || "";
     fields.maxMessages.value = defaults.max_messages || 260;
     fields.toolApiUrl.value = defaults.tool_api_url || "http://127.0.0.1:10392";
     fields.exportFirst.checked = defaults.export_first !== false;
     fields.autoPng.checked = !!defaults.render_png;
+
+    const chatList = document.getElementById("chatList");
+    async function loadSessions() {
+      loadSessionsBtn.disabled = true;
+      setStatus("正在加载微信会话...");
+      try {
+        const apiUrl = encodeURIComponent(fields.toolApiUrl.value.trim() || "http://127.0.0.1:10392");
+        const response = await fetch(`/api/sessions?api_url=${apiUrl}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "加载会话失败");
+        chatList.innerHTML = "";
+        (data.sessions || []).forEach((item) => {
+          const option = document.createElement("option");
+          option.value = item.name || item.username;
+          option.label = item.username && item.username !== item.name ? `${item.username}${item.is_group ? " · 群" : ""}` : (item.is_group ? "群" : "");
+          chatList.appendChild(option);
+        });
+        setStatus(`已加载 ${chatList.children.length} 个微信会话`, "ok");
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        loadSessionsBtn.disabled = false;
+      }
+    }
 
     const jsonList = document.getElementById("jsonList");
     (defaults.export_jsons || []).forEach((value) => {
@@ -899,7 +967,7 @@ INDEX_HTML = r"""<!doctype html>
         start_time: fields.rangeEnabled.checked ? fields.startTime.value.trim() : "",
         end_time: fields.rangeEnabled.checked ? fields.endTime.value.trim() : "",
         output_dir: fields.outputDir.value.trim(),
-        decrypt_repo: fields.decryptRepo.value.trim(),
+        wx_cli_path: fields.wxCliPath.value.trim(),
         max_messages: fields.maxMessages.value.trim(),
         tool_api_url: fields.toolApiUrl.value.trim(),
         render_png: fields.autoPng.checked,
@@ -1205,6 +1273,7 @@ INDEX_HTML = r"""<!doctype html>
 
     generateBtn.addEventListener("click", generate);
     downloadBtn.addEventListener("click", downloadPng);
+    loadSessionsBtn.addEventListener("click", loadSessions);
     fields.rangeEnabled.addEventListener("change", syncRangeState);
     syncRangeState();
   </script>

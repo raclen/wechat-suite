@@ -38,6 +38,12 @@ notion:
 
 # ---------- 微信数据 ----------
 wechat:
+  # auto: Windows 优先 WeChatDataAnalysis，macOS/Linux 使用 wechat-decrypt
+  export_backend: "auto"              # auto / api / wx-cli / legacy
+  # wx-cli 可执行文件；留空时从 PATH 自动查找 wx / wx.exe
+  wx_cli_path: ""
+  # macOS/Linux 旧解密和导出实现
+  decrypt_repo: "../wechat-decrypt"
   # WeChatDataAnalysis 后端 API 地址（用于自动导出）
   tool_api_url: "http://127.0.0.1:10392"
   # WeChatDataAnalysis 导出文件的目录
@@ -100,7 +106,7 @@ chat_summary:
   render_png: false                   # true 时额外生成 Figma 风格 PNG
   output_dir: "group_daily_exports"
   input_json: "markdown_exports/Walk_AI_Coding-export.json"
-  decrypt_repo: "../wechat-decrypt"
+  export_limit: 100000                 # 单次从 wx-cli 读取的最大消息数
   max_messages: 260
   # png_output: "group_daily_exports/custom-name.png"  # 可选；不填则与 Markdown 同名
 
@@ -115,7 +121,7 @@ chat_summary:
 #   render_png: true
 #   output_dir: "group_daily_exports"
 #   input_json: "markdown_exports/某联系人-export.json"
-#   decrypt_repo: "../wechat-decrypt"
+#   export_limit: 100000
 #   max_messages: 260
 
 # ---------- 配置示例：群聊里某个人发言总结 ----------
@@ -131,5 +137,5 @@ chat_summary:
 #   render_png: true
 #   output_dir: "group_daily_exports"
 #   input_json: "markdown_exports/Walk_AI_Coding-export.json"
-#   decrypt_repo: "../wechat-decrypt"
+#   export_limit: 100000
 #   max_messages: 260

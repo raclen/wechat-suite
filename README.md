@@ -21,14 +21,17 @@ WeChat Suite 是一个面向本地微信聊天记录的整理工具包。它把�
 wechat-suite/
 ├── run.sh                    # Linux / macOS 一键运行入口
 ├── run.bat                   # Windows 一键运行入口
-├── wechat-daily/             # 聊天总结、Markdown 生成、Notion 写入
-└── wechat-decrypt/           # 微信数据库解密、会话查询、聊天导出
+├── wechat-daily/             # 跨平台导出适配、聊天总结、Markdown、Notion
+└── wechat-decrypt/           # macOS/Linux 解密与聊天导出
 ```
 
 ## 工作流程
 
 ```text
-wechat-decrypt 导出指定群聊 JSON
+Windows: WeChatDataAnalysis 读取微信 4.x
+macOS/Linux: wechat-decrypt 读取已解密数据库
+  ↓
+wechat-daily 统一导出为 JSON
   ↓
 wechat-daily 读取 JSON 并筛选指定日期
   ↓
@@ -43,30 +46,27 @@ wechat-daily 读取 JSON 并筛选指定日期
 - Python 3.12+
 - 已登录且有本地数据的微信客户端
 - 可用的 DeepSeek、NewAPI 或其他 OpenAI 兼容模型 API Key
-- 已完成 `wechat-decrypt` 所需的微信数据库密钥提取
+- Windows 新版微信安装 WeChatDataAnalysis
+- macOS/Linux 按 `wechat-decrypt/README.md` 完成密钥提取与数据库解密
 
 ## 平台兼容性
 
 | 平台 | 当前可用性 | 说明 |
 |---|---|---|
-| Linux / Ubuntu | 支持，当前验证最多 | `./run.sh`、数据库导出和总结 Web UI 都按 Linux 环境验证 |
-| macOS | 可用，但解密步骤更复杂 | `wechat-daily` 的总结和 Web UI 基本可用；`wechat-decrypt` 支持 macOS，但密钥提取通常需要退出微信、重签名 `/Applications/WeChat.app`、root 权限和编译 macOS 扫描器 |
-| Windows | 支持 | 使用 `run.bat` 启动 Web UI；自动导出会查找 `wechat-decrypt\.venv\Scripts\python.exe`。密钥提取/解密仍需按 `wechat-decrypt` 的 Windows 流程准备，并以管理员权限读取微信进程内存 |
+| Linux / Ubuntu | 旧方案 | 自动选择 `wechat-decrypt`；需先按其文档准备密钥和已解密数据库 |
+| macOS | 旧方案 | 自动选择 `wechat-decrypt`；密钥提取通常需要退出微信、重签名微信、root 权限和编译扫描器 |
+| Windows | 新方案 | 自动选择 WeChatDataAnalysis 本地后端；已验证 Windows 微信 4.1.11 |
 
-简短结论：已有导出 JSON 时三端都能跑总结；全链路自动导出时，Linux/Windows 入口已适配，macOS 主要难点在微信密钥提取权限。
+已有导出 JSON 时三端都能生成总结。自动解密受微信版本和平台影响，不保证所有客户端版本均兼容。
 
 ## 安装依赖
 
-分别进入两个子目录安装依赖。
-
 ```bash
-cd wechat-decrypt
+cd wechat-daily
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-```
 
-```bash
-cd ../wechat-daily
+cd ../wechat-decrypt
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
@@ -74,30 +74,18 @@ python3 -m venv .venv
 Windows 可用 PowerShell / CMD：
 
 ```bat
-cd wechat-decrypt
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-
-cd ..\wechat-daily
+cd wechat-daily
 py -3 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-如果 `wechat-decrypt` 的完整依赖在你的环境里安装失败，可以先安装导出所需的最小依赖，例如 `pycryptodome`、`zstandard`、`tqdm`、`mcp`。
+当前微信 4.1.10 及以上不要依赖 `wx-cli` 的内存字符串扫描；请安装
+[WeChatDataAnalysis](https://github.com/LifeArchiveProject/WeChatDataAnalysis/releases/latest)。
+本项目会连接 `http://127.0.0.1:10392`，并在标准安装目录存在时自动启动其本地后端。`wx-cli` 仅作为可选的旧版 Windows 后备方案。
 
 ## 配置说明
 
-### 1. 配置 wechat-decrypt
-
-复制或编辑：
-
-```bash
-cp wechat-decrypt/config.example.json wechat-decrypt/config.json
-```
-
-然后填写你的微信数据目录、密钥文件路径等信息。也可以按 `wechat-decrypt` 原项目 README 的方式生成 `all_keys.json`。
-
-### 2. 配置 wechat-daily
+### 配置 wechat-daily
 
 公开模板是：
 
@@ -143,7 +131,10 @@ chat_summary:
 - `chat_summary.speaker`：`mode: speaker` 时填写群内发言人的 sender 名称或 wxid
 - `chat_summary.render_png`：是否额外生成PNG
 - `ai.api_key`：你的模型 API Key
-- `chat_summary.decrypt_repo`：默认是 `../wechat-decrypt`，通常不用改
+- `wechat.wx_cli_path`：可选；`wx` 已在 PATH 时留空即可
+- `wechat.decrypt_repo`：macOS/Linux 的 `wechat-decrypt` 路径
+- `wechat.export_backend`：默认 `auto`；Windows 优先 WeChatDataAnalysis，macOS/Linux 使用 `wechat-decrypt`
+- `chat_summary.export_limit`：单次读取消息上限，默认 100000
 
 ## 一键运行
 
@@ -177,7 +168,7 @@ wechat-daily/config.yaml
 http://127.0.0.1:8765/
 ```
 
-如果端口被占用，会自动尝试后续端口。页面里可以选择会话、模式、日期、时间段开关、是否重新导出聊天记录，然后点击生成；PNG 由浏览器直接下载，不需要 Playwright。
+如果端口被占用，会自动尝试后续端口。页面里可以选择会话、模式、日期、时间段开关、是否重新导出聊天记录，然后点击生成。
 
 如果仍想使用原来的命令行流水线：
 
@@ -207,7 +198,7 @@ run.bat --cli wechat-daily\config.local.yaml
 - 点击“生成”后预览 Markdown 总结
 - 点击“下载 PNG”，由浏览器直接生成图片
 
-高级配置只放解密仓库、导出接口这类低频连接项。浏览器生成 PNG 不需要安装 Playwright；只有命令行 `summarize_export_chat.py --png` 这一路径才需要 Playwright。
+高级配置只放解密仓库、导出接口这类低频连接项。页面手动下载 PNG 使用浏览器；勾选“自动生成 PNG”或命令行使用 `--png` 时需要 Playwright，并会优先复用 Windows 已安装的 Edge/Chrome。
 
 ## 输出位置
 

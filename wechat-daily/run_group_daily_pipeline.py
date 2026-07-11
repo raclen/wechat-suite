@@ -13,34 +13,29 @@ from summarize_export_chat import (
     resolve_target_date,
     safe_name,
 )
+from chat_exporter import export_chat
 
 
-def find_venv_python(project_dir: Path) -> Path:
-    candidates = [
-        project_dir / ".venv" / "bin" / "python",
-        project_dir / ".venv" / "bin" / "python3",
-        project_dir / ".venv" / "Scripts" / "python.exe",
-        project_dir / ".venv" / "Scripts" / "python",
-    ]
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    raise SystemExit(f"missing python in virtualenv: {project_dir / '.venv'}")
-
-
-def run_export(decrypt_repo: Path, chat_name: str, export_json: Path) -> None:
-    decrypt_python = find_venv_python(decrypt_repo)
-    export_script = decrypt_repo / "export_chat.py"
-
-    if not export_script.exists():
-        raise SystemExit(f"missing export script: {export_script}")
-
-    export_json.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [str(decrypt_python), str(export_script), chat_name, str(export_json)],
-        cwd=str(decrypt_repo),
-        check=True,
+def run_export(
+    backend: str,
+    api_url: str,
+    wx_cli_path: str,
+    decrypt_repo: Path,
+    chat_name: str,
+    export_json: Path,
+    limit: int,
+) -> None:
+    result = export_chat(
+        chat_name,
+        export_json,
+        backend=backend,
+        api_url=api_url,
+        wx_cli_path=wx_cli_path,
+        decrypt_repo=decrypt_repo,
+        limit=limit,
     )
+    source = result.get("source_meta", {}).get("backend", backend)
+    print(f"[group_daily] {source} exported {len(result['messages'])} messages to {export_json}")
 
 
 def run_summary(
@@ -92,7 +87,8 @@ def main() -> int:
     parser.add_argument("--date", help='Override group_daily.date, format YYYY-MM-DD or "today"')
     parser.add_argument("--input", help="Override group_daily.input_json")
     parser.add_argument("--output-dir", help="Override chat_summary.output_dir")
-    parser.add_argument("--decrypt-repo", help="Override group_daily.decrypt_repo")
+    parser.add_argument("--wx-cli-path", help="Override wechat.wx_cli_path")
+    parser.add_argument("--decrypt-repo", help="Override wechat.decrypt_repo for macOS/Linux")
     parser.add_argument("--mode", choices=["group", "private", "speaker"], help="Summary mode")
     parser.add_argument("--speaker", help="Only summarize this sender in a group chat")
     parser.add_argument("--start-time", help="Start time: HH:MM or YYYY-MM-DD HH:MM")
@@ -112,7 +108,15 @@ def main() -> int:
     target_date = resolve_target_date(args.date or group_daily_cfg.get("date"))
     input_value = args.input or group_daily_cfg.get("input_json") or f"markdown_exports/{safe_name(chat_name)}-export.json"
     output_dir = args.output_dir or group_daily_cfg.get("output_dir")
-    decrypt_repo_value = args.decrypt_repo or group_daily_cfg.get("decrypt_repo") or "../wechat-decrypt"
+    wechat_cfg = config.get("wechat", {}) or {}
+    export_backend = wechat_cfg.get("export_backend", "auto")
+    api_url = (wechat_cfg.get("tool_api_url") or "http://127.0.0.1:10392")
+    wx_cli_path = args.wx_cli_path or wechat_cfg.get("wx_cli_path", "")
+    decrypt_repo = resolve_config_path(
+        config_path,
+        args.decrypt_repo or wechat_cfg.get("decrypt_repo", "../wechat-decrypt"),
+    )
+    export_limit = int(group_daily_cfg.get("export_limit", 100000))
     mode = args.mode or group_daily_cfg.get("mode", "group")
     speaker = args.speaker or group_daily_cfg.get("speaker")
     start_time = args.start_time or group_daily_cfg.get("start_time")
@@ -120,7 +124,6 @@ def main() -> int:
     render_png = args.png or bool(group_daily_cfg.get("render_png", False))
 
     export_json = resolve_config_path(config_path, input_value)
-    decrypt_repo = resolve_config_path(config_path, decrypt_repo_value)
 
     print(f"[group_daily] config={config_path}")
     print(f"[group_daily] chat_name={chat_name}")
@@ -133,7 +136,7 @@ def main() -> int:
     if render_png:
         print("[group_daily] png=true")
 
-    run_export(decrypt_repo, chat_name, export_json)
+    run_export(export_backend, api_url, wx_cli_path, decrypt_repo, chat_name, export_json, export_limit)
     run_summary(
         project_dir,
         config_path,

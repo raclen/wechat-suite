@@ -29,3 +29,5 @@
 # OS clutter
 .DS_Store
 Thumbs.db
+# WeChatDataAnalysis decrypted database output
+output/

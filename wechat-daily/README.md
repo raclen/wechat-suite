@@ -20,16 +20,17 @@
 
 - Linux / Ubuntu、macOS、Windows
 - Python 3.12+
-- 已解密的微信数据库或可通过 `wechat-decrypt` 读取的微信数据
+- Windows 新版微信安装 WeChatDataAnalysis
+- macOS/Linux 按 `../wechat-decrypt/README.md` 准备密钥和已解密数据库
 - DeepSeek、NewAPI 或其他 OpenAI 兼容模型 API Key
 
 ## 平台兼容性
 
 | 平台 | 当前可用性 | 说明 |
 |---|---|---|
-| Linux / Ubuntu | 支持，当前验证最多 | `./run.sh`、`./run_group_daily.sh` 和自动导出流程按 Linux 环境验证 |
-| macOS | 基本可用 | 总结脚本和 Web UI 是 Python/浏览器实现，通常可运行；自动导出依赖 `wechat-decrypt` 的 macOS 密钥提取和解密流程，需要重签名微信、root 权限等额外步骤 |
-| Windows | 支持 | 使用仓库根目录 `run.bat` 启动 Web UI；命令行流水线可用 `run_group_daily.bat`。自动导出会查找 `wechat-decrypt\.venv\Scripts\python.exe` |
+| Linux / Ubuntu | 旧方案 | `auto` 后端选择 `wechat-decrypt`，需先准备密钥和已解密数据库 |
+| macOS | 旧方案 | `auto` 后端选择 `wechat-decrypt`；密钥提取需要额外权限和平台准备 |
+| Windows | 新方案 | `auto` 后端选择 WeChatDataAnalysis 本地 API，已验证微信 4.1.11 |
 
 ## 快速开始
 
@@ -46,6 +47,17 @@ Windows 可用：
 cd wechat-daily
 py -3 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+```
+
+微信 4.1.10 及以上请安装 [WeChatDataAnalysis](https://github.com/LifeArchiveProject/WeChatDataAnalysis/releases/latest)。
+`export_backend: auto` 在 Windows 会优先使用其本地后端。`wx-cli` 只作为旧微信版本的可选后备。
+
+macOS/Linux 还需安装旧解密模块依赖：
+
+```bash
+cd ../wechat-decrypt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
 ### 2. 配置
@@ -83,7 +95,7 @@ ai:
   base_url: "http://127.0.0.1:3000/v1"
 ```
 
-如果你想改默认输出目录或解密仓库，也可以在 `group_daily` 下继续配置。
+`wechat.export_backend` 支持 `auto`、`api`、`wx-cli`、`legacy`。`legacy` 使用 `wechat.decrypt_repo` 指向的旧解密模块。
 
 ## 一键运行
 
@@ -128,9 +140,9 @@ http://127.0.0.1:8765/
 
 ![WeChat Summary Web UI](docs/images/web-ui-summary.png)
 
-页面支持选择群聊、个人对话或群聊指定成员总结，也可以填写日期、开始时间、结束时间。PNG 由浏览器直接生成下载，不需要 Playwright。
+页面支持选择群聊、个人对话或群聊指定成员总结，也可以填写日期、开始时间、结束时间。手动下载 PNG 使用浏览器；勾选“自动生成 PNG”时由服务端 Playwright 渲染。
 时间段筛选在页面里是一个显式开关，勾选后再填写开始和结束时间。
-AI Provider、API Key、模型、Base URL、Max Tokens 在主页面直接配置；高级配置只放解密仓库、导出接口这类低频连接项。
+AI Provider、API Key、模型、Base URL、Max Tokens 在主页面直接配置；高级配置可填写 wx-cli 路径等低频连接项。
 
 如果仍想使用原来的命令行流水线：
 
@@ -231,7 +243,8 @@ python main.py --output-dir out --chat "某个群"
 
 - `config.yaml` 里包含 API Key，不要提交自己的真实 key 到公开仓库
 - `markdown_exports/` 和 `group_daily_exports/` 属于运行产物，可以随时删除
-- 如果导出失败，先检查微信数据目录、`wechat-decrypt` 配置和模型 API Key
+- Windows 导出失败时，确认微信已登录、WeChatDataAnalysis 已安装且本地 API `10392` 可访问
+- macOS/Linux 导出失败时，检查 `wechat.decrypt_repo` 以及旧解密流程生成的数据库和密钥
 
 ## 许可证
 

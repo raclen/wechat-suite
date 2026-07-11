@@ -591,11 +591,36 @@ def markdown_file_to_png(markdown_path: Path, png_path: Path | None = None) -> P
     png_path.parent.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1200, "height": 900}, device_scale_factor=2)
-        page.set_content(html_content, wait_until="networkidle")
-        page.locator(".frame").screenshot(path=str(png_path))
-        browser.close()
+        try:
+            browser = p.chromium.launch()
+        except Exception as bundled_error:
+            browser = None
+            browser_candidates = [
+                Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+                Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+                Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+                Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+            ]
+            for executable in browser_candidates:
+                if not executable.exists():
+                    continue
+                try:
+                    browser = p.chromium.launch(executable_path=str(executable))
+                    break
+                except Exception:
+                    continue
+            if browser is None:
+                raise RuntimeError(
+                    "无法启动用于 PNG 导出的浏览器。请安装 Edge/Chrome，或运行 "
+                    "`.venv\\Scripts\\python.exe -m playwright install chromium`。"
+                ) from bundled_error
+
+        try:
+            page = browser.new_page(viewport={"width": 1200, "height": 900}, device_scale_factor=2)
+            page.set_content(html_content, wait_until="networkidle")
+            page.locator(".frame").screenshot(path=str(png_path))
+        finally:
+            browser.close()
 
     return png_path
 
