@@ -2,6 +2,10 @@
 
 微信聊天自动总结工具。
 
+> `main` 分支仅面向 macOS/Linux。Windows 用户请切换到
+> [`feature/windows-wechat-data-analysis`](https://github.com/raclen/wechat-suite/tree/feature/windows-wechat-data-analysis)。
+> [直接下载 Windows 分支 ZIP](https://github.com/raclen/wechat-suite/archive/refs/heads/feature/windows-wechat-data-analysis.zip)
+
 它可以从真实微信数据库里导出指定群聊或个人对话，再用 DeepSeek、NewAPI 或其他 OpenAI 兼容模型生成当天 Markdown 总结。也支持把 Markdown 渲染成 Figma 风格 PNG，并继续保留原来的 Notion 流程。
 
 ## 现在能做什么
@@ -18,18 +22,19 @@
 
 ## 适用环境
 
-- Linux / Ubuntu、macOS、Windows
+- Linux / Ubuntu 或 macOS
 - Python 3.12+
-- 已解密的微信数据库或可通过 `wechat-decrypt` 读取的微信数据
+- 按 `../wechat-decrypt/README.md` 准备密钥和已解密数据库
 - DeepSeek、NewAPI 或其他 OpenAI 兼容模型 API Key
 
 ## 平台兼容性
 
 | 平台 | 当前可用性 | 说明 |
 |---|---|---|
-| Linux / Ubuntu | 支持，当前验证最多 | `./run.sh`、`./run_group_daily.sh` 和自动导出流程按 Linux 环境验证 |
-| macOS | 基本可用 | 总结脚本和 Web UI 是 Python/浏览器实现，通常可运行；自动导出依赖 `wechat-decrypt` 的 macOS 密钥提取和解密流程，需要重签名微信、root 权限等额外步骤 |
-| Windows | 支持 | 使用仓库根目录 `run.bat` 启动 Web UI；命令行流水线可用 `run_group_daily.bat`。自动导出会查找 `wechat-decrypt\.venv\Scripts\python.exe` |
+| Linux / Ubuntu | 支持 | 使用 `wechat-decrypt`，需先准备密钥和已解密数据库 |
+| macOS | 支持 | 使用 `wechat-decrypt`；密钥提取需要额外权限和平台准备 |
+
+Windows 微信 4.x 解密由专用分支提供：[`feature/windows-wechat-data-analysis`](https://github.com/raclen/wechat-suite/tree/feature/windows-wechat-data-analysis)。
 
 ## 快速开始
 
@@ -40,12 +45,12 @@ cd wechat-daily
 .venv/bin/pip install -r requirements.txt
 ```
 
-Windows 可用：
+安装解密模块依赖：
 
-```bat
-cd wechat-daily
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+```bash
+cd ../wechat-decrypt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
 ### 2. 配置
@@ -83,7 +88,7 @@ ai:
   base_url: "http://127.0.0.1:3000/v1"
 ```
 
-如果你想改默认输出目录或解密仓库，也可以在 `group_daily` 下继续配置。
+`chat_summary.decrypt_repo` 用于指定 `wechat-decrypt` 目录，默认是 `../wechat-decrypt`。
 
 ## 一键运行
 
@@ -92,23 +97,10 @@ cd ..
 ./run.sh
 ```
 
-Windows:
-
-```bat
-cd ..
-run.bat
-```
-
 如果你想显式指定配置文件：
 
 ```bash
 ./run.sh /abs/path/to/config.yaml
-```
-
-Windows:
-
-```bat
-run.bat C:\path\to\config.yaml
 ```
 
 它会启动本地 Web 页面，默认地址：
@@ -128,20 +120,14 @@ http://127.0.0.1:8765/
 
 ![WeChat Summary Web UI](docs/images/web-ui-summary.png)
 
-页面支持选择群聊、个人对话或群聊指定成员总结，也可以填写日期、开始时间、结束时间。PNG 由浏览器直接生成下载，不需要 Playwright。
+页面支持选择群聊、个人对话或群聊指定成员总结，也可以填写日期、开始时间、结束时间。手动下载 PNG 使用浏览器；勾选“自动生成 PNG”时由服务端 Playwright 渲染。
 时间段筛选在页面里是一个显式开关，勾选后再填写开始和结束时间。
-AI Provider、API Key、模型、Base URL、Max Tokens 在主页面直接配置；高级配置只放解密仓库、导出接口这类低频连接项。
+AI Provider、API Key、模型、Base URL、Max Tokens 在主页面直接配置；高级配置可填写解密仓库路径等低频连接项。
 
 如果仍想使用原来的命令行流水线：
 
 ```bash
 ./run_group_daily.sh config.local.yaml
-```
-
-Windows:
-
-```bat
-run_group_daily.bat config.local.yaml
 ```
 
 ## 输出文件
@@ -223,7 +209,6 @@ python main.py --output-dir out --chat "某个群"
 - `summarize_export_chat.py`：把导出的会话 JSON 生成 Markdown / PNG
 - `run_group_daily_pipeline.py`：一键导出 + 一键总结
 - `run_group_daily.sh`：最短入口脚本
-- `run_group_daily.bat`：Windows 命令行入口脚本
 - `wechat_core/`：直接读微信数据库的核心模块
 - `prompts/`：AI prompt 模板
 
@@ -231,7 +216,7 @@ python main.py --output-dir out --chat "某个群"
 
 - `config.yaml` 里包含 API Key，不要提交自己的真实 key 到公开仓库
 - `markdown_exports/` 和 `group_daily_exports/` 属于运行产物，可以随时删除
-- 如果导出失败，先检查微信数据目录、`wechat-decrypt` 配置和模型 API Key
+- macOS/Linux 导出失败时，检查 `chat_summary.decrypt_repo` 以及旧解密流程生成的数据库和密钥
 
 ## 许可证
 
