@@ -207,34 +207,46 @@ def build_chat_text(
         lines.append(f"发言统计: {top_senders}")
 
     lines.extend(["", "聊天记录:"])
+    message_dates = {
+        datetime.fromtimestamp(msg["timestamp"]).date()
+        for msg in messages
+        if msg.get("timestamp")
+    }
+    timestamp_format = "%Y-%m-%d %H:%M" if len(message_dates) > 1 else "%H:%M"
 
     for msg in messages:
         sender = (msg.get("sender") or "匿名成员").strip() or "匿名成员"
         content = (msg.get("content") or "").replace("\n", " ").strip()
         if len(content) > 500:
             content = content[:500] + "..."
-        time_text = datetime.fromtimestamp(msg["timestamp"]).strftime("%H:%M")
+        time_text = datetime.fromtimestamp(msg["timestamp"]).strftime(timestamp_format)
         lines.append(f"[{time_text}] {sender}: {content}")
 
     return "\n".join(lines)
 
 
-def build_prompt(chat_text: str, mode: str, chat_name: str, speaker: str = "") -> str:
+def build_prompt(
+    chat_text: str,
+    mode: str,
+    chat_name: str,
+    speaker: str = "",
+    period_label: str = "指定时间范围",
+) -> str:
     if mode == "private":
-        return f"""你是一个微信个人对话分析助手。请根据下面某个微信一对一会话在指定日期的聊天记录，输出一份可直接阅读的 Markdown 对话总结。
+        return f"""你是一个微信个人对话分析助手。请根据下面某个微信一对一会话在指定时间范围内的聊天记录，输出一份可直接阅读的 Markdown 对话总结。必须覆盖整个时间范围，不要只总结其中第一天。
 
 要求：
-1. 站在旁观者视角总结双方当天聊了什么，不要替任何一方编造未出现的信息。
+1. 站在旁观者视角总结双方在该时间范围内聊了什么，不要替任何一方编造未出现的信息。
 2. 重点提炼真正有信息量的内容，忽略寒暄、刷屏、纯表情、纯图片。
 3. 总结主要话题、双方需求/承诺、情绪变化、关键结论、值得后续跟进的问题。
 4. 如果出现明确的时间、地点、金额、工具名、产品名、链接方向、配置方案，可以点出来。
 5. 如果没有明确待办，就写“未见明确待办”。
 6. 输出必须是 Markdown，格式严格如下：
 
-# {{日期}} {chat_name} 个人对话总结
+# {period_label} {chat_name} 个人对话总结
 
-## 今日概览
-用 120-220 字概括当天核心内容。
+## 范围概览
+用 120-220 字概括整个时间范围内的核心内容。
 
 ## 重点内容
 - 3 到 6 条，每条尽量具体
@@ -252,20 +264,20 @@ def build_prompt(chat_text: str, mode: str, chat_name: str, speaker: str = "") -
 """
 
     if mode == "speaker":
-        return f"""你是一个微信群聊成员发言分析助手。请根据下面某个微信群在指定日期中“{speaker}”的发言记录，输出一份 Markdown 个人发言总结。
+        return f"""你是一个微信群聊成员发言分析助手。请根据下面某个微信群在指定时间范围内“{speaker}”的发言记录，输出一份 Markdown 个人发言总结。必须覆盖整个时间范围，不要只总结其中第一天。
 
 要求：
 1. 只总结“{speaker}”本人发言中能确认的信息，不要把其他成员的观点归给这个人。
 2. 如果记录只包含该成员发言，可以基于上下文极少这一点保持谨慎，不编造对话背景。
-3. 提炼该成员当天关注的主题、提出的问题、给出的建议、表达的需求、承诺或待办。
+3. 提炼该成员在整个时间范围内关注的主题、提出的问题、给出的建议、表达的需求、承诺或待办。
 4. 如果出现明确的工具名、产品名、仓库名、报错、价格、配置方案，可以点出来。
 5. 如果没有明确待办，就写“未见明确个人待办”。
 6. 输出必须是 Markdown，格式严格如下：
 
-# {{日期}} {chat_name} - {speaker} 发言总结
+# {period_label} {chat_name} - {speaker} 发言总结
 
-## 今日概览
-用 100-180 字概括该成员当天发言重点。
+## 范围概览
+用 100-180 字概括该成员在整个时间范围内的发言重点。
 
 ## 主要关注
 - 3 到 6 条，每条尽量具体
@@ -282,7 +294,7 @@ def build_prompt(chat_text: str, mode: str, chat_name: str, speaker: str = "") -
 {chat_text}
 """
 
-    return f"""你是一个微信群聊分析助手。请根据下面某个微信群在指定日期的聊天记录，输出一份面向群主/成员都能直接阅读的 Markdown 日报。
+    return f"""你是一个微信群聊分析助手。请根据下面某个微信群在指定时间范围内的聊天记录，输出一份面向群主/成员都能直接阅读的 Markdown 总结。必须覆盖整个时间范围，不要只总结其中第一天。
 
 要求：
 1. 不要使用第一人称“我”，而是站在旁观者视角总结整个群当天发生了什么。
@@ -292,10 +304,10 @@ def build_prompt(chat_text: str, mode: str, chat_name: str, speaker: str = "") -
 5. 如果没有明确待办，就写“未见明确群内待办”。
 6. 输出必须是 Markdown，格式严格如下：
 
-# {{日期}} {{群名}} 群聊日报
+# {period_label} {chat_name} 群聊总结
 
-## 今日概览
-用 120-220 字概括当天核心讨论。
+## 范围概览
+用 120-220 字概括整个时间范围内的核心讨论。
 
 ## 重点话题
 - 3 到 6 条，每条尽量具体
@@ -663,7 +675,7 @@ def main() -> int:
         LOG.warning("input JSON is marked as group chat, but mode=private was requested")
 
     chat_text = build_chat_text(chat_name, period_label, messages, max_messages, mode, speaker)
-    prompt = build_prompt(chat_text, mode, chat_name, speaker)
+    prompt = build_prompt(chat_text, mode, chat_name, speaker, period_label)
     markdown = call_model(config, prompt)
     output_path = write_markdown(output_dir, target_date, chat_name, markdown, mode, speaker, period_suffix)
 
