@@ -227,7 +227,9 @@ def export_with_api(chat_name: str, output_path: Path, base_url: str, limit: int
                 if normalized:
                     messages.append(normalized)
         offset += len(page)
-        if not payload.get("hasMore") or len(page) < page_size:
+        # The backend currently caps a page at 500 even when a larger limit is
+        # requested, so hasMore is the authoritative pagination signal.
+        if not payload.get("hasMore"):
             break
 
     messages.sort(key=lambda item: item["timestamp"])

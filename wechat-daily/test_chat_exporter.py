@@ -3,7 +3,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from chat_exporter import ChatExportError, _normalize_api_message, _resolve_session, export_chat
+from chat_exporter import (
+    ChatExportError,
+    _normalize_api_message,
+    _resolve_session,
+    export_chat,
+    export_with_api,
+)
 
 
 class ApiAdapterTests(unittest.TestCase):
@@ -46,6 +52,19 @@ class ApiAdapterTests(unittest.TestCase):
                 result = export_chat("测试群", output, backend="auto", decrypt_repo=Path(directory))
             self.assertEqual(result, expected)
             legacy.assert_called_once()
+
+    def test_api_export_continues_after_backend_page_cap(self):
+        session = {"name": "测试群", "username": "room@chatroom", "isGroup": True}
+        pages = [
+            {"messages": [{"createTime": 1, "content": "一"}], "hasMore": True},
+            {"messages": [{"createTime": 2, "content": "二"}], "hasMore": False},
+        ]
+        with tempfile.TemporaryDirectory() as directory, patch("chat_exporter.ensure_api"), patch(
+            "chat_exporter._sessions", return_value=[session]
+        ), patch("chat_exporter._request_json", side_effect=pages) as request:
+            result = export_with_api("测试群", Path(directory) / "out.json", "http://local", 1000)
+        self.assertEqual(len(result["messages"]), 2)
+        self.assertEqual(request.call_count, 2)
 
 
 if __name__ == "__main__":
